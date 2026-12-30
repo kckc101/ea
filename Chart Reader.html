@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chart Reader</title>
+<meta name="claude:search" content="A trading chart screenshot analyzer. Add candlestick chart images and get a read of candles, patterns and session timing, with an entry, stop loss, targets and lot size. Plain black and white chart style.">
+<style>
+:root{--bg:#fff;--fg:#141414;--mute:#666;--line:#d4d4d4;--zone:#ececec;--up:#08775c;--dn:#b3261e;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#16191d;--fg:#eee;--mute:#a0a6ad;--line:#353b42;--zone:#262b31;--up:#4cc9a6;--dn:#ff8a80;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#16191d;--fg:#eee;--mute:#a0a6ad;--line:#353b42;--zone:#262b31;--up:#4cc9a6;--dn:#ff8a80;color-scheme:dark}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 'IBM Plex Sans',system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:20px 16px 48px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:17px;margin:24px 0 6px;border-top:1px solid var(--line);padding-top:14px}
+p{margin:4px 0}.m{color:var(--mute)}
+#drop{display:block;border:1.5px dashed var(--mute);padding:24px;text-align:center;margin:16px 0 8px;cursor:pointer}
+#drop:focus-within,#drop.over{background:var(--zone)}
+#file{position:absolute;opacity:0;width:1px}
+#thumbs{display:flex;gap:8px;flex-wrap:wrap}#thumbs img{height:72px;border:1px solid var(--line)}
+.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}.row label{flex:1;min-width:130px;font-size:13px;color:var(--mute)}
+input,select,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);padding:9px}
+.row input,.row select{width:100%}
+button{cursor:pointer}#go{background:var(--fg);color:var(--bg);flex:1;font-weight:600}button:disabled{opacity:.4}
+.verdict{font-size:26px;font-weight:700;margin:20px 0 0}
+.lv{display:flex;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.lv.e{background:var(--zone);font-weight:700}.sl b{color:var(--dn)}.tp b{color:var(--up)}
+ul{padding-left:18px;margin:4px 0}
+</style></head><body><main>
+<h1>Chart Reader</h1>
+<p class="m">Add up to 3 screenshots of one pair. A 4H, 15M and 5M together give the sharpest entry.</p>
+<label id="drop">Tap, drop or paste chart screenshots<input id="file" type="file" accept="image/*" multiple></label>
+<div id="thumbs"></div>
+<div class="row">
+<label>Pair<input id="pair" value="XAUUSD"></label>
+<label>Style<select id="style"><option>Scalp</option><option selected>Intraday</option><option>Swing</option></select></label>
+<label>Risk per trade ($)<input id="risk" type="number" min="0" placeholder="10"></label>
+</div>
+<p><label><input type="checkbox" id="news" checked> Check today’s news and events</label></p>
+<div class="row"><button id="go" disabled>Analyze chart</button><button id="clear">Clear</button></div>
+<p id="status" role="status" class="m"></p>
+<div id="out"></div>
+<p class="m">Reads screenshots, not a live feed. It can be wrong, and it isn’t financial advice.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);let imgs=[],sample=null,caps=null,busy=false,run=0;
+function sync(){$('go').disabled=busy||!sample||!imgs.length}
+function add(list){for(const f of list){if(f.type.startsWith('image/')&&imgs.length<Math.min(3,caps?.images?.maxCount||3))imgs.push(f)}draw()}
+function draw(){$('thumbs').replaceChildren(...imgs.map((f,i)=>{const e=document.createElement('img');e.src=URL.createObjectURL(f);e.alt='Chart '+(i+1);return e}));sync()}
+$('file').onchange=e=>{add(e.target.files);e.target.value=''};
+document.onpaste=e=>add(e.clipboardData.files);
+const d=$('drop');d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');
+d.ondrop=e=>{e.preventDefault();d.classList.remove('over');add(e.dataTransfer.files)};
+$('clear').onclick=()=>{run++;imgs=[];draw();$('out').replaceChildren();$('status').textContent=''};
+(async()=>{try{sample=window.claude?await window.claude.use('sample'):null;caps=sample?await sample.limits():null}catch(e){}
+if(!sample||!caps?.images){sample=null;$('status').textContent='Chart analysis isn’t available in this view. Open the published page while signed in to Claude.'}
+if(!caps?.webSearch){$('news').checked=false;$('news').disabled=true}sync()})();
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function section(title,items){const a=[].concat(items||[]).filter(Boolean);if(!a.length)return;const u=el('ul');a.forEach(t=>u.append(el('li',String(t))));$('out').append(el('h2',title),u)}
+const num=v=>v==null||v===''?NaN:Number(v);
+function level(name,price,cls,extra){if(!isFinite(price))return;const r=el('div',null,'lv '+cls);r.append(el('span',name+(extra?', '+extra:'')),el('b',price.toFixed(2)));return[price,r]}
+function render(r){const o=$('out');o.replaceChildren();
+o.append(el('p',r.verdict+' ('+r.confidence+' confidence)','verdict'),el('p',r.summary));
+const e=num(r.entry),s=num(r.stop),rr=t=>isFinite(e)&&isFinite(s)&&isFinite(t)&&e!==s?'1:'+(Math.abs(t-e)/Math.abs(e-s)).toFixed(1):'';
+const rows=[level('Stop loss',s,'sl'),level('Entry',e,'e'),level('Target 1',num(r.tp1),'tp',rr(num(r.tp1))),level('Target 2',num(r.tp2),'tp',rr(num(r.tp2)))].filter(Boolean).sort((a,b)=>b[0]-a[0]);
+if(rows.length){o.append(el('h2','Plan'));rows.forEach(x=>o.append(x[1]))}
+const risk=num($('risk').value);
+if(risk>0&&isFinite(e)&&isFinite(s)&&e!==s&&/XAU|GOLD/i.test($('pair').value)){const lot=Math.floor(risk/(Math.abs(e-s)*100)*100)/100;o.append(el('p',lot>=.01?'Lot size for $'+risk+' risk: '+lot.toFixed(2)+' (100 oz contract, before spread)':'Even 0.01 lot risks more than $'+risk+' with this stop.'))}
+section('Enter only when',r.trigger);section('Cancel the idea if',r.invalidation);section('Candles',r.candles);section('Patterns and structure',r.patterns);section('Timing',r.timing);section('News',r.news)}
+$('go').onclick=async()=>{const id=++run;busy=true;sync();$('out').replaceChildren();$('status').textContent='Reading the chart. This can take a minute.';
+const now=new Date().toLocaleString('en-US',{timeZone:'Asia/Phnom_Penh',dateStyle:'full',timeStyle:'short',hour12:true});
+const prompt=`You are a strict price action analyst. The images are candlestick charts of ${$('pair').value}. Trade style: ${$('style').value}. Time now in Phnom Penh (UTC+7): ${now}.
+Read only what is visible: recent candles (body, wicks, momentum), structure (highs, lows, breaks), liquidity sweeps, supply and demand, gaps, chart patterns. Read the time axis and the chart's time zone, then judge session timing (Asia, London, New York) and how long until the candle closes. Say if a screenshot looks old.${$('news').checked?' Search the web for today\'s news and scheduled events that could move this pair, with times in Phnom Penh time.':' Do not claim any news; set news to [].'}
+Give the single best entry with a logical stop and targets. If there is no clean setup, the verdict is "No trade" or "Wait", say what to wait for, and use null prices you cannot justify. Never invent prices off the chart scale. Use 12-hour times. Short plain phrases.
+Reply with only JSON: {"verdict":"Buy limit|Sell limit|Buy now|Sell now|Wait|No trade","confidence":"Low|Medium|High","summary":"","entry":0,"stop":0,"tp1":0,"tp2":0,"trigger":[""],"invalidation":[""],"candles":[""],"patterns":[""],"timing":[""],"news":[""]}`;
+try{const o={images:imgs,modelTier:'complex',cache:false};if($('news').checked)o.webSearch=true;
+const r=await sample.json(prompt,o);if(id===run){render(r);$('status').textContent=''}}
+catch(e){if(id===run)$('status').textContent={rate_limited:'Usage limit reached. Try again later.',not_granted:'Claude access was declined for this page.',image_rejected:'That image couldn’t be read. Try a PNG or JPEG screenshot.',invalid_json:'The answer came back garbled. Tap Analyze again.'}[e.code]||'Analysis failed. Tap Analyze to try again.'}
+busy=false;sync()};
+</script></body></html>
